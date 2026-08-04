@@ -1,0 +1,12 @@
+[project]
+name = "agenda-cultural"
+version = "0.1.0"
+description = "Indexador local de eventos culturais a partir de links, textos e imagens."
+requires-python = ">=3.11"
+
+[project.scripts]
+agenda-cultural = "event_indexer.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
