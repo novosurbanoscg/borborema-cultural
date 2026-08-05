@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .extract import extract_from_text, extract_from_url
+from .llm import enrich_event
 from .storage import connect, list_events, save_event, to_json
 
 DEFAULT_DB = "data/agenda-cultural.sqlite"
@@ -30,6 +31,7 @@ def main() -> None:
     source.add_argument("--url")
     source.add_argument("--text")
     source.add_argument("--image")
+    ingest.add_argument("--llm-off", action="store_true", help="Não chama a LLM, mesmo quando faltarem data ou local")
     commands.add_parser("list", help="Lista eventos cadastrados")
     args = parser.parse_args()
     database = connect(args.db)
@@ -44,6 +46,10 @@ def main() -> None:
             event, source_type = extract_from_text(text), "image"
         else:
             event, source_type = extract_from_text(args.text), "text"
+        if args.llm_off:
+            event["llm"] = {"status": "disabled", "used": False}
+        else:
+            event = enrich_event(event, database)
         print(to_json(save_event(database, event, source_type)))
     except RuntimeError as exc:
         parser.error(str(exc))

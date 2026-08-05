@@ -3,7 +3,8 @@ from __future__ import annotations
 import html
 import json
 import re
-from datetime import datetime
+import unicodedata
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import urljoin
@@ -11,7 +12,7 @@ from urllib.request import Request, urlopen
 
 
 MONTHS = {
-    "janeiro": 1, "fevereiro": 2, "março": 3, "marco": 3, "abril": 4,
+    "janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4,
     "maio": 5, "junho": 6, "julho": 7, "agosto": 8, "setembro": 9,
     "outubro": 10, "novembro": 11, "dezembro": 12,
 }
@@ -102,41 +103,94 @@ def find_ticket_url(links: list[tuple[str, str]], base_url: str) -> str | None:
     return None
 
 
+def _plain(value: str) -> str:
+    """Texto sem acentos para reconhecer variações de escrita em português."""
+    return "".join(char for char in unicodedata.normalize("NFD", value) if not unicodedata.combining(char)).lower()
+
+
+def _event_year(year: str | None, month: int, day: int) -> int:
+    if year:
+        return int(year)
+    today = datetime.now().date()
+    candidate = datetime(today.year, month, day).date()
+    # Divulgação de eventos normalmente aponta para a próxima ocorrência, não para o ano anterior.
+    return today.year + 1 if candidate < today - timedelta(days=30) else today.year
+
+
 def parse_datetime(text: str) -> str | None:
+    plain = _plain(text)
+    today = datetime.now()
+    relative = re.search(r"\b(hoje|amanha)\b", plain)
+    if relative:
+        date = today + timedelta(days=1 if relative.group(1) == "amanha" else 0)
+        date_position = relative.end()
+    else:
+        date = None
+        date_position = 0
     month_names = "|".join(MONTHS)
     pattern = re.compile(
         rf"\b(?P<day>[0-3]?\d)\s*(?:de\s+|/)\s*(?P<month>{month_names}|1[0-2]|0?\d)"
         rf"(?:\s*(?:de\s+|/)\s*(?P<year>20\d{{2}}))?",
         re.IGNORECASE,
     )
-    match = pattern.search(text)
-    if not match:
+    match = pattern.search(plain)
+    if not date and not match:
         return None
-    raw_month = match.group("month").lower()
-    month = MONTHS.get(raw_month, int(raw_month) if raw_month.isdigit() else 0)
-    year = int(match.group("year") or datetime.now().year)
-    try:
-        date = datetime(year, month, int(match.group("day")))
-    except ValueError:
-        return None
-    after = text[match.end():match.end() + 40]
-    time_match = re.search(r"(?:às?|a\s+partir\s+das?)\s*(\d{1,2})(?:[:h](\d{2}))?", after, re.IGNORECASE)
+    if match:
+        raw_month = match.group("month").lower()
+        month = MONTHS.get(raw_month, int(raw_month) if raw_month.isdigit() else 0)
+        try:
+            date = datetime(_event_year(match.group("year"), month, int(match.group("day"))), month, int(match.group("day")))
+        except ValueError:
+            return None
+        date_position = match.start()
+    # Horários aparecem tanto antes quanto depois da data em cartazes.
+    nearby = plain[max(0, date_position - 50):date_position + 80]
+    time_match = re.search(
+        r"\b(?:as|a\s*s|a\s+partir\s+das?)\s*(\d{1,2})(?:[:h](\d{2}))?",
+        nearby,
+        re.IGNORECASE,
+    )
     if time_match:
         date = date.replace(hour=int(time_match.group(1)), minute=int(time_match.group(2) or 0))
     return date.isoformat(timespec="minutes")
 
 
-def find_location(text: str) -> tuple[str | None, str | None]:
-    match = re.search(
-        r"(?:local|onde|endereço)\s*[:\-]\s*([^\n.]{3,140})|\b(?:no|na)\s+([A-ZÁÀÂÃÉÊÍÓÔÕÚÇ][^,.!\n]{2,100})",
-        text,
+def infer_location(text: str) -> tuple[str | None, str | None, str | None]:
+    """Infere local, endereço e cidade, sem preencher dados quando não há evidência."""
+    plain = _plain(text)
+    address_match = re.search(r"\b(?:rua|r\.|avenida|av\.|travessa|praca|rodovia)\s+[^\n.!?]{3,150}", plain, re.IGNORECASE)
+    address = text[address_match.start():address_match.end()].strip(" ,;:-") if address_match else None
+
+    city = None
+    city_match = re.search(r"\b(?:cidade|municipio)\s*(?:de|:)\s*([a-z][a-z .'-]{2,80})", plain, re.IGNORECASE)
+    uf_match = re.search(r"(?:,|-)\s*([a-z][a-z .'-]{2,80})\s*/\s*[a-z]{2}\b", plain, re.IGNORECASE)
+    selected_city = city_match or uf_match
+    if selected_city:
+        city = text[selected_city.start(1):selected_city.end(1)].strip(" ,;:-").title()
+
+    labeled = re.search(r"\b(?:local(?:izacao)?|onde|endereco|local\s+do\s+evento)\s*[:\-]\s*([^\n.!?]{3,160})", plain, re.IGNORECASE)
+    venue_match = re.search(
+        r"\b(?:no|na|em)\s+((?:teatro|cine(?:ma)?|centro cultural|casa de cultura|museu|galeria|biblioteca|praca|parque|auditorio|igreja|escola|universidade|campus|bar|sesc|ses i)\b[^\n.!?]{0,120})",
+        plain,
         re.IGNORECASE,
     )
-    if not match:
-        return None, None
-    value = (match.group(1) or match.group(2) or "").strip(" -:")
-    address = value if re.search(r"\b(rua|avenida|av\.?|praça|rodovia)\b", value, re.IGNORECASE) else None
-    return value or None, address
+    if labeled:
+        value = text[labeled.start(1):labeled.end(1)].strip(" ,;:-")
+        # Um endereço sozinho continua sendo informação valiosa, mas não é tratado como nome do espaço.
+        venue = None if re.match(r"^(rua|r\.|avenida|av\.|travessa|praca|rodovia)\b", _plain(value)) else value
+        address = address or (value if venue is None else None)
+    elif venue_match:
+        venue = text[venue_match.start(1):venue_match.end(1)].strip(" ,;:-")
+    else:
+        venue = None
+    return venue, address, city
+
+
+def find_location(text: str) -> tuple[str | None, str | None]:
+    """Compatibilidade para consumidores que só precisam de local e endereço."""
+    venue, address, _ = infer_location(text)
+    return venue, address
 
 
 def brief_description(text: str, limit: int = 320) -> str | None:
@@ -150,22 +204,23 @@ def infer_title(text: str) -> str | None:
     first_line = next((line.strip() for line in text.splitlines() if line.strip()), "")
     if not first_line:
         return None
-    date_start = re.search(r"\b[0-3]?\d\s*(?:de\s+|/)", first_line, re.IGNORECASE)
+    date_start = re.search(r"\b(?:dia\s*)?[0-3]?\d\s*(?:de\s+|/)", first_line, re.IGNORECASE)
     candidate = first_line[:date_start.start()] if date_start else first_line
     return candidate.strip(" -–—:|")[:160] or first_line[:160]
 
 
 def extract_from_text(text: str, source_url: str | None = None, title: str | None = None) -> dict[str, Any]:
-    venue, address = find_location(text)
+    venue, address, city = infer_location(text)
     return {
         "title": title or infer_title(text),
         "event_url": source_url,
         "ticket_url": None,
         "short_description": brief_description(text),
         "starts_at": parse_datetime(text),
+        "ends_at": None,
         "venue": venue,
         "address": address,
-        "city": None,
+        "city": city,
         "raw_text": text,
     }
 
@@ -189,8 +244,9 @@ def extract_from_url(url: str) -> dict[str, Any]:
         "ticket_url": structured.get("offers", {}).get("url") if isinstance(structured.get("offers"), dict) else find_ticket_url(page.links, final_url),
         "short_description": brief_description(description or visible_text),
         "starts_at": structured.get("startDate") or result["starts_at"],
-        "venue": location.get("name") if isinstance(location, dict) else result["venue"],
+        "ends_at": structured.get("endDate") or result["ends_at"],
+        "venue": location.get("name") or result["venue"] if isinstance(location, dict) else result["venue"],
         "address": address_data.get("streetAddress") or result["address"],
-        "city": address_data.get("addressLocality"),
+        "city": address_data.get("addressLocality") or result["city"],
     })
     return result
