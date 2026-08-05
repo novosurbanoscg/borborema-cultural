@@ -24,6 +24,9 @@ python -m event_indexer ingest --url "https://exemplo.org/evento"
 # pelo texto encaminhado pelo grupo
 python -m event_indexer ingest --text "Show de Ana. 12 de agosto, às 20h, no Teatro Municipal."
 
+# não acionar a OpenAI neste comando
+python -m event_indexer ingest --text "Divulgação em teste" --llm-off
+
 # card/flyer (requer o executável tesseract no PATH)
 python -m event_indexer ingest --image .\card.jpg
 
@@ -42,6 +45,8 @@ O extrator usa regras locais primeiro. A OpenAI só é chamada quando **a data d
 Para habilitar, copie `.env.example` para `.env` e preencha a chave, ou defina as variáveis no ambiente antes de executar o comando. Variáveis do ambiente têm prioridade sobre `.env`. `OPENAI_DAILY_TOKEN_LIMIT` limita a soma de tokens de entrada e saída por dia (padrão: 50.000); o limite é verificado antes de cada chamada e o uso real retornado pela API é registrado no banco.
 
 Cada evento guarda `llm_status`, modelo, id da requisição, tokens de entrada/saída/total e possível erro. Falhas de rede, credencial, cota ou resposta não válida não impedem o salvamento do evento; tentativas sem medição da API reservam uma estimativa da cota diária para evitar repetições ilimitadas.
+
+Use `--llm-off` em `ingest` para desativar deliberadamente a LLM naquela execução. O evento será salvo com `llm_status: "disabled"`.
 
 ## Próximos passos (fora deste marco)
 
