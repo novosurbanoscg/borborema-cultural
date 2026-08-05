@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .extract import extract_from_text, extract_from_url
+from .llm import enrich_event
 from .storage import connect, list_events, save_event, to_json
 
 DEFAULT_DB = "data/agenda-cultural.sqlite"
@@ -44,6 +45,7 @@ def main() -> None:
             event, source_type = extract_from_text(text), "image"
         else:
             event, source_type = extract_from_text(args.text), "text"
+        event = enrich_event(event, database)
         print(to_json(save_event(database, event, source_type)))
     except RuntimeError as exc:
         parser.error(str(exc))
