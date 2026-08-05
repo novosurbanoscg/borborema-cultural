@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: agenda-cultural
+Version: 0.1.0
+Summary: Indexador local de eventos culturais a partir de links, textos e imagens.
+Requires-Python: >=3.11
+Requires-Dist: fastapi<1,>=0.115
+Requires-Dist: uvicorn[standard]<1,>=0.30
+Provides-Extra: test
+Requires-Dist: httpx2>=0.1; extra == "test"

@@ -1,0 +1,15 @@
+services:
+  agenda-cultural-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      AGENDA_ENV: production
+      AGENDA_DB: /data/agenda-cultural.sqlite
+      # Configure o domínio da futura aplicação web; vazio bloqueia CORS em produção.
+      AGENDA_CORS_ORIGINS: ${AGENDA_CORS_ORIGINS:-}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

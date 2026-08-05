@@ -105,6 +105,11 @@ def list_events(connection: sqlite3.Connection) -> list[dict[str, Any]]:
     return [dict(row) for row in connection.execute("SELECT * FROM events ORDER BY starts_at IS NULL, starts_at, id DESC")]
 
 
+def get_event(connection: sqlite3.Connection, event_id: int) -> dict[str, Any] | None:
+    row = connection.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+    return dict(row) if row else None
+
+
 def daily_llm_tokens(connection: sqlite3.Connection, usage_date: str) -> int:
     return connection.execute(
         "SELECT COALESCE(SUM(CASE WHEN total_tokens > 0 THEN total_tokens ELSE estimated_tokens END), 0) FROM llm_usage WHERE usage_date = ?",

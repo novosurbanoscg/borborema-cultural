@@ -48,6 +48,57 @@ Cada evento guarda `llm_status`, modelo, id da requisição, tokens de entrada/s
 
 Use `--llm-off` em `ingest` para desativar deliberadamente a LLM naquela execução. O evento será salvo com `llm_status: "disabled"`.
 
+## API HTTP
+
+A API usa o mesmo banco SQLite e o mesmo pipeline do CLI. Instale o projeto e execute em desenvolvimento:
+
+```powershell
+python -m pip install -e .
+$env:AGENDA_ENV = "development"
+uvicorn event_indexer.api:app --reload --host 127.0.0.1 --port 8000
+```
+
+Em desenvolvimento, a documentação interativa está disponível em `http://127.0.0.1:8000/docs` e CORS aceita origens locais. Use `AGENDA_DB` para trocar o caminho do banco. Em produção, configure `AGENDA_ENV=production` e `AGENDA_CORS_ORIGINS=https://seu-dominio.example`; sem origens configuradas, CORS fica bloqueado.
+
+### Rotas
+
+| Método | Rota | Finalidade |
+| --- | --- | --- |
+| `GET` | `/health` | Estado do serviço e ambiente ativo. |
+| `GET` | `/events` | Lista os eventos indexados. |
+| `GET` | `/events/{id}` | Consulta um evento. Retorna `404` se não existir. |
+| `POST` | `/events` | Indexa uma divulgação por texto ou URL. |
+
+```bash
+# health check
+curl http://127.0.0.1:8000/health
+
+# indexar texto sem chamar LLM
+curl -X POST http://127.0.0.1:8000/events \
+  -H 'Content-Type: application/json' \
+  -d '{"source_type":"text","source":"Show de Ana. 12 de agosto, às 20h. Local: Teatro Municipal.","llm_off":true}'
+
+# indexar URL; a LLM só será usada se faltar data ou local
+curl -X POST http://127.0.0.1:8000/events \
+  -H 'Content-Type: application/json' \
+  -d '{"source_type":"url","source":"https://exemplo.org/evento"}'
+
+# consultar dados
+curl http://127.0.0.1:8000/events
+curl http://127.0.0.1:8000/events/1
+```
+
+### Produção no ZimaOS / Docker
+
+O `Dockerfile` inicia Uvicorn com dois workers e `compose.yml` persiste o SQLite em `./data`. No servidor, copie `.env.example` para `.env`, preencha as credenciais e defina o domínio permitido:
+
+```bash
+export AGENDA_CORS_ORIGINS=https://agenda.seu-dominio.example
+docker compose up -d --build
+```
+
+O serviço estará na porta `8000`; publique-o atrás do proxy reverso/TLS já configurado no servidor. Não exponha a porta diretamente à internet sem HTTPS.
+
 ## Próximos passos (fora deste marco)
 
 1. tela de revisão/edição humana para dados incompletos;

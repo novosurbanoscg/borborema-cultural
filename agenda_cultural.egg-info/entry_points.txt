@@ -1,0 +1,3 @@
+[console_scripts]
+agenda-cultural = event_indexer.cli:main
+agenda-cultural-api = event_indexer.api:run

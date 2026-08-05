@@ -3,10 +3,20 @@ name = "agenda-cultural"
 version = "0.1.0"
 description = "Indexador local de eventos culturais a partir de links, textos e imagens."
 requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1",
+  "uvicorn[standard]>=0.30,<1",
+]
+
+[project.optional-dependencies]
+test = ["httpx2>=0.1"]
 
 [project.scripts]
 agenda-cultural = "event_indexer.cli:main"
+agenda-cultural-api = "event_indexer.api:run"
+
+[tool.setuptools.packages.find]
+include = ["event_indexer*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
